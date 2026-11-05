@@ -47,18 +47,6 @@
   (setq completion-styles '(orderless)
         completion-category-overrides '((file (styles partial-completion)))))
 
-(use-package treesit-auto
-  :defer t
-  :hook
-  (prog-mode . global-treesit-auto-mode)
-  :init
-  (setq treesit-font-lock-level 4)
-  :config
-  (dolist (remap '((html-mode . mhtml-mode)))
-    (add-to-list 'major-mode-remap-alist remap))
-  (add-to-list 'auto-mode-alist '("\\.ya?ml\\'" . yaml-ts-mode))
-  (with-eval-after-load 'c++-ts-mode))
-
 (use-package eglot
   :ensure nil
   :defer t
@@ -99,29 +87,6 @@
               ([return] . corfu-send)
               ([escape] . corfu-quit)))
 
-(use-package yasnippet
-  :hook (prog-mode . yas-minor-mode))
-
-(use-package yasnippet-snippets
-  :after yasnippet)
-
-(require 'org-templates)
-
-(use-package cc-mode
-  :hook ((c-ts-mode . (lambda ()
-                        (add-to-list 'c-default-style '(c-ts-mode . "llvm.org"))))
-         (c++-ts-mode . (lambda ()
-                          (add-to-list 'c-default-style '(c++-ts-mode . "llvm.org")))))
-  :config
-  (require 'llvm))
-
-(use-package markdown-mode
-  :defer t
-  :init (setq markdown-enable-math t
-              markdown-hide-urls t
-              markdown-fontify-code-blocks-natively t)
-  :config (set-face-underline 'markdown-line-break-face nil))
-
 (use-package auctex
   :if (and (display-graphic-p)
            (executable-find "xetex"))
@@ -132,7 +97,17 @@
         TeX-parse-self t
         TeX-source-correlate-method 'synctex
         TeX-source-correlate-mode t
-        TeX-view-program-list '(("Skim" "open -a Skim.app %o"))))
+        TeX-view-program-list '(("Skim" "open -a Skim.app %o")))
+  :config
+  (with-eval-after-load 'tex
+    (add-to-list 'TeX-command-list
+                 '("Make" "make" TeX-run-compile nil t
+                   :help "Build with Make")))
+  (add-hook 'LaTeX-mode-hook
+            (lambda ()
+              (when (file-exists-p
+                     (expand-file-name "../makefile" default-directory))
+                (setq-local TeX-command-default "Make")))))
 
 (use-package flymake
   :ensure nil
@@ -174,9 +149,6 @@
 (use-package magit
   :defer t)
 
-(use-package valign
-  :defer t)
-
 (defun kill-buffers-matching-glob (pattern)
   "Kill all buffers whose file names match the given glob PATTERN.
 Example: *.ll"
@@ -194,12 +166,6 @@ Example: *.ll"
           (message "Killed %d buffers matching: %s" (length buffers) pattern))
       (message "No buffers matched: %s" pattern))))
 
-(use-package pcmpl-args
-  :defer t)
-
-(use-package olivetti
-  :defer t)
-
 (setq delete-by-moving-to-trash t
       dired-dwim-target t)
 
@@ -208,34 +174,3 @@ Example: *.ll"
 (setq isearch-lazy-count t
       lazy-count-prefix-format "(%s/%s) "
       lazy-count-suffix-format nil)
-
-(use-package gptel
-  :config
-  (setq gptel-model 'deepseek-reasoner
-        gptel-backend (gptel-make-deepseek "DeepSeek"
-                                           :stream t
-                                           :key #'gptel-api-key-from-auth-source)))
-
-(use-package ghostel
-  :bind (("C-x m" . ghostel)
-         :map ghostel-semi-char-mode-map
-         ("C-s"  . consult-line)
-         ("C-k"  . my/ghostel-send-C-k-and-kill)
-         ;; I'm used to go up/down the shell history with M-n/p from eshell
-         ;; Simulate this behavior in ghostel by sending C-p and C-n
-         ("M-p" . (lambda () (interactive) (ghostel-send-key "p" "ctrl")))
-         ("M-n" . (lambda () (interactive) (ghostel-send-key "n" "ctrl")))
-         :map project-prefix-map
-         ("m" . ghostel-project)
-         ("M" . ghostel-project-list-buffers))
-  :config
-  (defun my/ghostel-send-C-k-and-kill ()
-    "Send `C-k' to ghostel.
-Like normal Emacs `C-k'.  Kill to end of line and put content in kill-ring."
-    (interactive)
-    (kill-ring-save (point) (line-end-position))
-    (ghostel-send-key "k" "ctrl"))
-
-  (add-to-list 'project-switch-commands '(ghostel-project "Ghostel") t)
-  (add-to-list 'project-switch-commands '(ghostel-project-list-buffers "Ghostel buffers") t)
-  (add-to-list 'ghostel-eval-cmds '("magit-status-setup-buffer" magit-status-setup-buffer)))
