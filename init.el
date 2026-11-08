@@ -1,5 +1,7 @@
 ;; -*- lexical-binding: t; -*-
 (load (expand-file-name "lisp/zz-core" user-emacs-directory))
+(when (eq system-type 'windows-nt)
+  (load (expand-file-name "lisp/windows.el" user-emacs-directory)))
 (require 'zz-ui)
 
 (setq backup-directory-alist `((".*" . ,temporary-file-directory))
@@ -42,10 +44,28 @@
          ("C-M-=" . er/mark-inside-quotes)))
 
 (use-package orderless
-  :defer t
   :init
-  (setq completion-styles '(orderless)
-        completion-category-overrides '((file (styles partial-completion)))))
+  (setq completion-styles '(orderless basic)
+        completion-category-overrides '((file (styles partial-completion)))
+        completion-pcm-leading-wildcard t))
+
+(use-package icomplete
+  :ensure nil
+  :config
+  (setq icomplete-show-matches-on-no-input t
+        icomplete-compute-delay 0.05
+        icomplete-delay-completions-threshold 100
+        icomplete-tidy-shadowed-file-names t)
+  (icomplete-vertical-mode 1)
+  (keymap-set icomplete-minibuffer-map "RET" #'icomplete-ret))
+
+;; minibuffer 里 SPC 默认是「补全一个词」：打 git 再按空格，会补成 git- 之类
+;; （因为存在 git-xxx 的候选）；没有候选时才插入空格。这里改成老老实实打空格，
+;; 想补全一个词还是可以用 TAB / C-M-i。
+(with-eval-after-load 'minibuffer
+  (dolist (map (list minibuffer-local-completion-map
+                     minibuffer-local-must-match-map))
+    (keymap-set map "SPC" #'self-insert-command)))
 
 (use-package eglot
   :ensure nil
@@ -97,17 +117,69 @@
         TeX-parse-self t
         TeX-source-correlate-method 'synctex
         TeX-source-correlate-mode t
-        TeX-view-program-list '(("Skim" "open -a Skim.app %o")))
+        TeX-view-program-list '(("Skim" "open -a Skim.app %o"))))
+
+;; Load the PDF viewer on demand; use the MSYS2 rendering server on Windows.
+(use-package pdf-tools
+  :defer t
+  :init
+  (when (eq system-type 'windows-nt)
+    (setq pdf-info-epdfinfo-program "C:/msys64/ucrt64/bin/epdfinfo.exe"))
+  (pdf-loader-install)
   :config
-  (with-eval-after-load 'tex
-    (add-to-list 'TeX-command-list
-                 '("Make" "make" TeX-run-compile nil t
-                   :help "Build with Make")))
-  (add-hook 'LaTeX-mode-hook
-            (lambda ()
-              (when (file-exists-p
-                     (expand-file-name "../makefile" default-directory))
-                (setq-local TeX-command-default "Make")))))
+  (setq-default pdf-view-display-size 'fit-width))
+
+;; Keep the paper on the left and its TeX source on the right.
+(setq pdf-sync-forward-display-action
+      '((display-buffer-in-direction)
+        (direction . leftmost)
+        (window-width . 0.5))
+      pdf-sync-backward-display-action
+      '((display-buffer-in-direction)
+        (direction . rightmost)
+        (window-width . 0.5)))
+
+;; Use PDF Tools for AUCTeX viewing and bidirectional SyncTeX navigation.
+(setq TeX-source-correlate-method 'synctex)
+(autoload 'pdf-sync-forward-search "pdf-sync" nil t)
+(add-hook 'TeX-mode-hook #'TeX-source-correlate-mode)
+(add-hook 'pdf-view-mode-hook #'pdf-sync-minor-mode)
+(with-eval-after-load 'tex
+  (setf (alist-get 'output-pdf TeX-view-program-selection) '("PDF Tools")))
+
+;; Use the project's Makefile from AUCTeX's command menu.
+(with-eval-after-load 'tex
+  (defun my/auctex-run-make (name command file)
+    "Run Make quietly, keeping its full output available with C-c C-l."
+    (let* ((TeX-show-compilation nil)
+           (process (TeX-run-command name command file)))
+      (setq TeX-sentinel-function
+            (lambda (process name)
+              (if (and (eq (process-status process) 'exit)
+                       (zerop (process-exit-status process)))
+                  (message "%s: succeeded (C-c C-l for output)." name)
+                (message "%s: failed (status %s); C-c C-l for output."
+                         name (process-exit-status process)))))
+      process))
+  (add-to-list 'TeX-command-list
+               '("Make" "make" my/auctex-run-make nil t
+                 :help "Build the master document using Makefile"))
+  (defun my/auctex-default-to-make ()
+    "Prefer Make for LaTeX files in a project with a Makefile."
+    (when (locate-dominating-file default-directory "Makefile")
+      (setq-local TeX-command-default "Make")))
+  (add-hook 'LaTeX-mode-hook #'my/auctex-default-to-make))
+
+;; Show an 80-column guide in AUCTeX and built-in TeX modes.
+(defun my/tex-column-guide ()
+  "Display a vertical guide at column 80 in TeX buffers."
+  (setq-local display-fill-column-indicator-column 80)
+  (display-fill-column-indicator-mode 1))
+(add-hook 'TeX-mode-hook #'my/tex-column-guide)
+(add-hook 'tex-mode-hook #'my/tex-column-guide)
+
+;; English spelling checks for both AUCTeX and built-in LaTeX mode.
+(require 'zz-spelling)
 
 (use-package flymake
   :ensure nil
@@ -143,9 +215,6 @@
 (use-package marginalia
   :hook (after-init . marginalia-mode))
 
-(use-package vertico
-  :hook (after-init . vertico-mode))
-
 (use-package magit
   :defer t)
 
@@ -168,8 +237,6 @@ Example: *.ll"
 
 (setq delete-by-moving-to-trash t
       dired-dwim-target t)
-
-(add-hook 'rfn-eshadow-update-overlay-hook #'vertico-directory-tidy)
 
 (setq isearch-lazy-count t
       lazy-count-prefix-format "(%s/%s) "

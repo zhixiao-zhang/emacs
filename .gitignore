@@ -1,5 +1,7 @@
 .DS_Store
 auto-save-list
+tmp/
+debug.log
 elpa
 recentf
 tree-sitter

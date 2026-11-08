@@ -10,6 +10,15 @@
 
 (setq use-package-always-ensure t)
 
-(setq custom-file (make-temp-file "custom.el"))
+(setq custom-file (expand-file-name "custom.el" temporary-file-directory))
+
+(set-charset-priority 'unicode)
+(set-language-environment "UTF-8")
+(set-default-coding-systems 'utf-8)
+(set-buffer-file-coding-system 'utf-8)
+(set-file-name-coding-system 'utf-8)
+(set-terminal-coding-system 'utf-8)
+(set-keyboard-coding-system 'utf-8)
+(set-selection-coding-system 'utf-8)
 
 (provide 'zz-core)

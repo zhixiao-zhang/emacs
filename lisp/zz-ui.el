@@ -3,17 +3,30 @@
 (defun my/apply-font-settings (frame)
   (with-selected-frame frame
     (when (display-graphic-p)
-      (let* ((font-size 16)
+      (let* ((font-size 24)
+             (font-weight 'semibold)
              (latin-font (cond ((eq system-type 'darwin) "SF Mono")
-                               ((eq system-type 'gnu/linux) "JetBrains Mono")
+                               ((eq system-type 'gnu/linux) "SFMono Nerd Font Mono")
+                               ((eq system-type 'windows-nt)
+                                (cond ((member "JetBrains Mono" (font-family-list)) "JetBrains Mono")
+                                      (t "Consolas")))
                                (t nil)))
-             (cjk-font (when (member "LXGW WenKai" (font-family-list))
-                         "LXGW WenKai")))
+             (cjk-font (or (cl-find-if (lambda (f) (member f (font-family-list)))
+                                      '("LXGW WenKai" "LXGW WenKai Screen" "微软雅黑" "宋体"))
+                           nil)))
+
         (when latin-font
-          (set-frame-font (format "%s-%d" latin-font font-size) t t))
+          (set-face-attribute 'default nil
+                              :font (font-spec :family latin-font
+                                             :size font-size
+                                             :weight font-weight)))
+
         (when cjk-font
-          (dolist (charset '(kana han cjk-misc bopomofo))
-            (set-fontset-font t charset (font-spec :family cjk-font :size font-size))))))))
+          (let ((cjk-spec (font-spec :family cjk-font
+                                   :size font-size
+                                   :weight font-weight)))
+            (dolist (charset '(kana han cjk-misc bopomofo))
+              (set-fontset-font t charset cjk-spec))))))))
 
 (add-hook 'after-make-frame-functions #'my/apply-font-settings)
 
