@@ -116,5 +116,51 @@
                   (epg-context-output-file context) output)))))
     (advice-add 'epg--start :around #'my/windows-epg-msys-paths)))
 
+(when (eq system-type 'windows-nt)
+  ;; Prefer MSYS2's ssh (install with `pacman -S openssh'; it reads keys from
+  ;; C:/msys64/home/<user>/.ssh, not $HOME); fall back to Windows OpenSSH.
+  (let ((msys-ssh-dir "C:/msys64/usr/bin"))
+    (if (file-exists-p (expand-file-name "ssh.exe" msys-ssh-dir))
+        (progn
+          ;; Move (not just add) it to the front, ahead of Git's usr/bin.
+          (setq exec-path (cons msys-ssh-dir (delete msys-ssh-dir exec-path)))
+          (setenv "PATH" (concat (replace-regexp-in-string "/" "\\\\" msys-ssh-dir)
+                                 ";" (getenv "PATH"))))
+      (setenv "PATH" (concat "C:/Windows/System32/OpenSSH;" (getenv "PATH")))))
+
+  ;; GNU tar (MSYS) reads "c:/..." as host "c" ("Cannot connect to C:");
+  ;; this broke tramp-rpc's server download.  Never treat a colon as remote.
+  (setenv "TAR_OPTIONS" "--force-local")
+
+  ;; TRAMP: scp/pscp methods tend to hang on Windows.
+  (setq tramp-default-method "ssh")
+
+  ;; No usable ControlMaster on Windows: Win32-OpenSSH has none, and MSYS/Git
+  ;; ssh cannot pass fds over AF_UNIX ("failed to receive fd 0 from client").
+  ;; Like VS Code's remote.SSH.useLocalServer, carry everything over the one
+  ;; long-lived tramp-rpc ssh connection instead: no master socket, and PTYs
+  ;; (vterm, shell) go through RPC rather than a separate `ssh -t'.
+  (setq tramp-use-connection-share nil
+        tramp-rpc-use-controlmaster nil
+        tramp-rpc-use-direct-ssh-pty nil)
+
+  ;; tramp-rpc bug on Windows clients: `tramp-rpc-deploy--transfer-binary'
+  ;; builds the remote staging path with `expand-file-name', which prefixes
+  ;; the local drive ("d:/home/...").  The copy still lands in the right place,
+  ;; but the remote activation script then fails with "ERR:empty".  Strip the
+  ;; drive from the remote path it is given.
+  (with-eval-after-load 'tramp-rpc-deploy
+    (define-advice tramp-rpc-deploy--activation-command
+        (:filter-args (args) strip-windows-drive)
+      (cons (replace-regexp-in-string "\\`[A-Za-z]:" "" (car args))
+            (cdr args))))
+
+  (with-eval-after-load 'tramp
+    ;; Emacs on Windows has no pty, so ssh does not allocate a remote terminal
+    ;; and TRAMP hangs waiting for a shell prompt.  -tt forces a remote pty.
+    (let ((cell (assq 'tramp-login-args (cdr (assoc "ssh" tramp-methods)))))
+      (unless (member '("-tt") (cadr cell))
+        (setcar (cdr cell) (cons '("-tt") (cadr cell)))))))
+
 (provide 'windows)
 ;;; windows.el ends here

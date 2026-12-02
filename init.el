@@ -13,6 +13,36 @@
 (global-auto-revert-mode t)
 (electric-pair-mode t)
 
+;; TRAMP: avoid freezes
+(with-eval-after-load 'tramp
+  (setq tramp-verbose 1
+        tramp-connection-timeout 10
+        tramp-completion-reread-directory-timeout nil
+        remote-file-name-inhibit-cache 60
+        remote-file-name-inhibit-auto-save-visited t
+        tramp-auto-save-directory temporary-file-directory)
+  ;; Skip VC probing for remote files (a common source of freezes)
+  (setq vc-ignore-dir-regexp
+        (format "%s\\|%s" vc-ignore-dir-regexp tramp-file-name-regexp)))
+;; Do not auto-revert remote buffers (avoids periodic remote polling)
+(setq auto-revert-remote-files nil)
+;; Do not auto-start eglot in remote buffers
+(with-eval-after-load 'eglot
+  (define-advice eglot-ensure (:before-while () skip-remote)
+    (not (file-remote-p default-directory))))
+
+;; TRAMP-RPC: use /rpc:user@host:/path (needs Emacs 30+, TRAMP >= 2.8.1.4)
+(use-package msgpack)
+(use-package tramp-rpc
+  :after tramp
+  :vc (:url "https://github.com/ArthurHeymans/emacs-tramp-rpc"
+       :rev :newest
+       :lisp-dir "lisp")
+  :custom
+  ;; A :vc install is a git checkout, which otherwise never fetches the server
+  ;; binary on its own; use the verified release binary instead.
+  (tramp-rpc-deploy-git-build-policy 'release))
+
 ;; User-defined Keybindings
 (defun open-init-file()
 	(interactive)
@@ -49,23 +79,26 @@
         completion-category-overrides '((file (styles partial-completion)))
         completion-pcm-leading-wildcard t))
 
-(use-package icomplete
-  :ensure nil
-  :config
-  (setq icomplete-show-matches-on-no-input t
-        icomplete-compute-delay 0.05
-        icomplete-delay-completions-threshold 100
-        icomplete-tidy-shadowed-file-names t)
-  (icomplete-vertical-mode 1)
-  (keymap-set icomplete-minibuffer-map "RET" #'icomplete-ret))
+(use-package vertico
+  :hook (after-init . vertico-mode))
 
-;; minibuffer 里 SPC 默认是「补全一个词」：打 git 再按空格，会补成 git- 之类
-;; （因为存在 git-xxx 的候选）；没有候选时才插入空格。这里改成老老实实打空格，
-;; 想补全一个词还是可以用 TAB / C-M-i。
-(with-eval-after-load 'minibuffer
-  (dolist (map (list minibuffer-local-completion-map
-                     minibuffer-local-must-match-map))
-    (keymap-set map "SPC" #'self-insert-command)))
+(add-hook 'rfn-eshadow-update-overlay-hook #'vertico-directory-tidy)
+
+;; While typing /ssh:host:/path in the minibuffer, vertico re-completes on every
+;; keystroke and marginalia calls file-attributes on each candidate; both trigger
+;; synchronous TRAMP network access.
+(with-eval-after-load 'tramp
+  (setq tramp-completion-use-auth-sources nil
+        tramp-completion-use-cache t))
+(with-eval-after-load 'marginalia
+  (define-advice marginalia-annotate-file (:before-while (cand) skip-remote)
+    (not (or (file-remote-p default-directory)
+             (file-remote-p (substitute-in-file-name cand))))))
+(with-eval-after-load 'orderless
+  ;; Use basic for remote path completion so orderless/partial-completion
+  ;; does not expand wildcards by listing remote directories
+  (setq completion-category-overrides
+        '((file (styles basic partial-completion)))))
 
 (use-package eglot
   :ensure nil
@@ -241,3 +274,11 @@ Example: *.ll"
 (setq isearch-lazy-count t
       lazy-count-prefix-format "(%s/%s) "
       lazy-count-suffix-format nil)
+
+(use-package ghostel
+  :ensure t
+  :bind (("C-c t" . ghostel))
+  :custom
+  (ghostel-shell (if (eq system-type 'windows-nt)
+                     "powershell.exe"
+                   ghostel-shell)))
